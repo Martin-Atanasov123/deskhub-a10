@@ -523,7 +523,8 @@
     var d = document.documentElement;
     if (S.demo || load('dh_fsask', '1') === '0' || inFullscreen() || !(d.requestFullscreen || d.webkitRequestFullscreen)) { return; }
     try { if (sessionStorage.getItem('dh_fsask_seen')) { return; } sessionStorage.setItem('dh_fsask_seen', '1'); } catch (e) { if (S.fsAsked) { return; } S.fsAsked = true; }
-    setTimeout(function () { $('fsask').className = 'overlay top on'; }, 1600);
+    // Not at once: first let the dashboard be seen; asking covers it until you answer.
+    setTimeout(function () { if ($('boot').className === 'gone' && !inFullscreen()) { $('fsask').className = 'overlay top on'; } }, 8000);
   }
   // The always-visible button in the navigation bar: enter fullscreen, or leave it again.
   function fsSync() {
@@ -546,7 +547,7 @@
     switch (m.type) {
       case 'hello_ok':
         S.helloOk = true; retries = 0; denied = false; S.version = m.version || ''; setStatus('online'); sendInfo();
-        if (!bootTimer && $('boot').className !== 'gone') { bootTimer = setTimeout(bootHide, 1400); }
+        if (!bootTimer && $('boot').className !== 'gone') { bootTimer = setTimeout(bootHide, 350); }   // the PC's first messages follow hello_ok at once
         fsAskMaybe();
         if (load('dh_agent', '')) { send({ type: 'ai_agent', agent: load('dh_agent', '') }); }   // the choice made on this phone
         break;
