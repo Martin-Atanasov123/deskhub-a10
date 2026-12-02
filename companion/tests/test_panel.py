@@ -45,8 +45,21 @@ async def main():
             def remove(self):
                 self.on = False
 
-        startup = Startup()
-        panel = Panel(cfg, outputs, lambda: restarts.append(1), startup=startup, version="9.9")
+        class Links:
+            have = {"desktop": False, "startmenu": False}
+
+            def installed(self, w):
+                return self.have[w]
+
+            def install(self, w):
+                self.have[w] = True
+
+            def remove(self, w):
+                self.have[w] = False
+
+        startup, links, quits = Startup(), Links(), []
+        panel = Panel(cfg, outputs, lambda: restarts.append(1), startup=startup, version="9.9",
+                      links=links, quit=lambda: quits.append(1))
 
         async def snapshot():
             return []
@@ -104,6 +117,22 @@ async def main():
 
             r = await http.post(f"{base}/api/panel/startup", data='{"enabled": true}', headers=mine)
             check(r.status == 200 and startup.on, "start with Windows turned on")
+            for body_, why in (('{"where": "desktop", "enabled": true}', "link"), ("{}", "quit")):
+                path = "link" if why == "link" else "quit"
+                r = await http.post(f"{base}/api/panel/{path}", data=body_, headers={"Content-Type": "application/json"})
+                check(r.status == 403, f"{why} without the headers got {r.status}")
+            check(not links.have["desktop"] and not quits, "nothing changed without the headers")
+            r = await http.post(f"{base}/api/panel/link", data='{"where": "desktop", "enabled": true}', headers=mine)
+            check(r.status == 200 and links.have["desktop"], "desktop icon put on")
+            r = await http.post(f"{base}/api/panel/link", data='{"where": "desktop", "enabled": false}', headers=mine)
+            check(r.status == 200 and not links.have["desktop"], "desktop icon taken off")
+            r = await http.post(f"{base}/api/panel/link", data='{"where": "C:/Windows", "enabled": true}', headers=mine)
+            check(r.status == 400, f"a made-up place is refused: {r.status}")
+            st2 = await (await http.get(f"{base}/api/panel/state")).json()
+            check(st2["links"] == {"desktop": False, "startmenu": False}, f"state lists the icons: {st2['links']}")
+            r = await http.post(f"{base}/api/panel/quit", data="{}", headers=mine)
+            await asyncio.sleep(0.8)
+            check(r.status == 200 and quits == [1], "quit asked for")
             r = await http.post(f"{base}/api/panel/restart", data="{}", headers=mine)
             await asyncio.sleep(0.8)
             check(r.status == 200 and restarts == [1], f"restart asked for: {restarts}")

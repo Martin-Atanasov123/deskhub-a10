@@ -54,9 +54,12 @@ class Panel:
     """config_path: the config.toml to edit. outputs(): async, the names of the PC's sound outputs.
     restart(): applies a saved config (the app starts again). startup: object with installed/install/remove."""
 
-    def __init__(self, config_path: pathlib.Path, outputs, restart, startup=None, version: str = ""):
+    def __init__(self, config_path: pathlib.Path, outputs, restart, startup=None, version: str = "",
+                 links=None, quit=None):
+        """links: winlinks-like (installed/install/remove by "desktop" or "startmenu"). quit(): ends the app."""
         self.config_path = config_path
         self.outputs, self.restart, self.startup, self.version = outputs, restart, startup, version
+        self.links, self.quit = links, quit
         self.hub = None
 
     # ---- routes ------------------------------------------------------------------
@@ -68,6 +71,8 @@ class Panel:
         app.router.add_post("/api/panel/save", self._save)
         app.router.add_post("/api/panel/restart", self._restart)
         app.router.add_post("/api/panel/startup", self._startup)
+        app.router.add_post("/api/panel/link", self._link)
+        app.router.add_post("/api/panel/quit", self._quit)
 
     def _guard(self, request, change: bool = False):
         if request.remote not in LOOPBACK or not self.hub._host_is_local(request):
@@ -98,6 +103,7 @@ class Panel:
             "pair": {"url": url, "qr": qr_svg(url), "others": [pair_url(ip, self.hub.port, self.hub.token) for ip in ips[1:]]},
             "phones": phones, "outputs": outputs,
             "startup": bool(self.startup and self.startup.installed()),
+            "links": {w: bool(self.links and self.links.installed(w)) for w in ("desktop", "startmenu")} if self.links else None,
             "settings": panel_config.read_settings(cfg), "meta": panel_config.meta(),
         })
 
@@ -114,6 +120,31 @@ class Panel:
     async def _restart(self, request):
         self._guard(request, change=True)
         asyncio.get_running_loop().call_later(0.4, self.restart)   # after this answer has gone out
+        return web.json_response({"ok": True})
+
+    async def _link(self, request):
+        """Put DeskHub's icon on the Desktop or in the Start menu, or take it away."""
+        self._guard(request, change=True)
+        if not self.links:
+            return web.json_response({"ok": False, "error": "not available here"}, status=400)
+        try:
+            data = await request.json()
+            where, want = data.get("where"), bool(data.get("enabled"))
+            if where not in ("desktop", "startmenu"):
+                raise ValueError("desktop or startmenu")
+            if want:
+                self.links.install(where)
+            else:
+                self.links.remove(where)
+        except (ValueError, OSError, subprocess.SubprocessError) as e:
+            return web.json_response({"ok": False, "error": str(e)}, status=400)
+        return web.json_response({"ok": True, "enabled": self.links.installed(where)})
+
+    async def _quit(self, request):
+        self._guard(request, change=True)
+        if not self.quit:
+            return web.json_response({"ok": False, "error": "not available here"}, status=400)
+        asyncio.get_running_loop().call_later(0.4, self.quit)
         return web.json_response({"ok": True})
 
     async def _startup(self, request):

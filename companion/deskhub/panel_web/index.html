@@ -57,7 +57,8 @@
   .tile .line { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
   .tile input[type=text] { width: 150px; }
   .tile .target input[type=text] { width: 260px; }
-  .check { display: inline-flex; gap: 8px; align-items: center; }
+  .check { display: inline-flex; gap: 8px; align-items: center; flex: 1; min-width: 0; }
+  .check input { flex: none; }
   .note { margin: 10px 0 0; color: var(--muted); font-size: 13px; }
   .bar { position: fixed; left: 0; right: 0; bottom: 0; background: rgba(11, 15, 16, .94); border-top: 1px solid var(--line);
          padding: 12px 22px; display: flex; align-items: center; gap: 14px; backdrop-filter: blur(6px); }
@@ -131,8 +132,12 @@
 
     <div class="card" id="t-app" hidden>
       <h2>This app</h2>
+      <div class="field"><label>Desktop icon</label><label class="check"><input type="checkbox" id="lk-desktop"> a DeskHub icon on the desktop</label></div>
+      <div class="field"><label>Start menu</label><label class="check"><input type="checkbox" id="lk-startmenu"> DeskHub in the Start menu (search "DeskHub")</label></div>
       <div class="field"><label>Start with Windows</label><label class="check"><input type="checkbox" id="startup"> open quietly when I sign in</label></div>
       <p class="note" id="startupnote" hidden></p>
+      <p class="note">Open the icon any time to bring this window back. If DeskHub is already running it just opens this window.</p>
+      <div class="field" style="margin-top:18px"><label>Stop DeskHub</label><button id="quit">Quit DeskHub</button><span class="small muted">the phone shows "PC not reachable" until you start it again</span></div>
       <p class="note">DeskHub keeps running in the notification area (near the clock) after you close this window. Right-click its icon to reopen this window or quit.</p>
     </div>
   </section>
@@ -289,14 +294,26 @@
     $('city').value = cur.weather.city; $('city').oninput = function () { cur.weather.city = this.value; touch(); };
     seg($('units'), m.units.map(function (u) { return [u, u === 'metric' ? 'Metric (°C)' : 'Imperial (°F)']; }), cur.weather.units, function (v) { cur.weather.units = v; });
   }
-  function drawApp() {
-    var s = $('startup'); s.checked = state.startup; s.disabled = false;
-    s.onchange = function () {
-      var want = s.checked; s.disabled = true;
-      api('/api/panel/startup', { enabled: want }).then(function (r) {
-        s.disabled = false; s.checked = !!r.enabled; $('startupnote').hidden = !!r.ok;
+  function toggle(box, path, extra, current) {   // a checkbox that changes something on the PC at once
+    box.checked = !!current; box.disabled = false;
+    box.onchange = function () {
+      var want = box.checked; box.disabled = true;
+      api(path, Object.assign({ enabled: want }, extra)).then(function (r) {
+        box.disabled = false; box.checked = !!r.enabled; $('startupnote').hidden = !!r.ok;
         if (!r.ok) { $('startupnote').hidden = false; $('startupnote').textContent = 'Could not change it: ' + (r.error || ''); }
       });
+    };
+  }
+  function drawApp() {
+    toggle($('startup'), '/api/panel/startup', {}, state.startup);
+    var links = state.links;
+    ['desktop', 'startmenu'].forEach(function (w) {
+      var b = $('lk-' + w); b.closest('.field').hidden = !links;
+      if (links) { toggle(b, '/api/panel/link', { where: w }, links[w]); }
+    });
+    $('quit').onclick = function () {
+      if (!confirm('Quit DeskHub? The phone will stop updating until you start it again.')) { return; }
+      api('/api/panel/quit', {}).then(function () { document.body.textContent = 'DeskHub has quit. You can close this window.'; });
     };
   }
 

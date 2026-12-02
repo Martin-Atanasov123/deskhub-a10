@@ -23,7 +23,7 @@ import urllib.request
 
 import tomlkit
 
-from . import install_startup
+from . import install_startup, winlinks
 from .__main__ import Companion, release_instance, single_instance
 from .panel import Panel, open_window
 
@@ -72,9 +72,18 @@ def ensure_config() -> bool:
     return True
 
 
+_trays = []
+
+
+def _remove_tray():
+    for t in _trays:
+        t.remove()   # no ghost icon left behind in the notification area
+
+
 def relaunch():
     """Start this app again (it re-reads config.toml) and end this process."""
     log.info("restarting")
+    _remove_tray()
     release_instance()
     args = [sys.executable] if getattr(sys, "frozen", False) else [sys.executable, "-m", "deskhub.app"]
     subprocess.Popen(args + ["--background"], cwd=str(APP_DIR), close_fds=True)
@@ -127,17 +136,20 @@ def main(argv=None):
 
     log.info("DeskHub %s using %s", APP_VERSION, CONFIG)
     companion = Companion(cfg)
-    panel = Panel(CONFIG, companion.sound_outputs, relaunch, startup=install_startup, version=APP_VERSION)
+    def quit_():
+        log.info("quit")
+        _remove_tray()
+        os._exit(0)
+
+    panel = Panel(CONFIG, companion.sound_outputs, relaunch, startup=install_startup, version=APP_VERSION,
+                  links=winlinks, quit=quit_)
     companion.panel = panel
 
     from .tray import Tray
 
-    def quit_():
-        log.info("quit from the tray")
-        os._exit(0)
-
     tray = Tray(CONFIG, LOG_FILE, relaunch, quit_, on_open=lambda: open_panel(port))
     if tray.start():
+        _trays.append(tray)
         companion.on_status = tray.set_status
     if first_run or not args.background:
         threading.Thread(target=wait_then_open, args=(port,), daemon=True, name="open-panel").start()
